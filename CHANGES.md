@@ -1,5 +1,8 @@
 # Unreleased
 
+* Recognize supported legacy audio MIME types regardless of case, surrounding
+  whitespace or parameters when deriving filenames and comparing formats.
+
 * Let Python handle `Feed`, `Podcast` and `Episode` equality with unrelated
   types, preserving the existing identity fields for matching model types.
 

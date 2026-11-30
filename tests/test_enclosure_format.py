@@ -6,6 +6,7 @@ import feedparser
 import pytest
 
 import pdcst
+from pdcst.models import Episode, audio_format_changed, effective_audio_format
 from pdcst.repository import EpisodeRepository, FeedParserRepository
 from tests.test_feed_import import item
 
@@ -59,6 +60,43 @@ def test_legacy_record_without_media_type(tmp_path, episode):
     assert reloaded.audio_file_name.endswith(".mp3")
     repo.add(reloaded)
     assert repo.list()[0].guid == episode.guid
+
+
+@pytest.mark.parametrize(
+    "path,legacy_type,canonical_type,suffix,next_format,changed",
+    [
+        ("download", "Audio/MPEG", "audio/mpeg", "mp3", "m4a", True),
+        ("download", " Audio/MP4 ; codecs=mp4a", "audio/mp4", "m4a", "mp3", True),
+        ("download", "AUDIO/OGG; codecs=opus", "audio/ogg", "ogg", "oga", False),
+        (
+            "file.OGA?type=mp3",
+            "Audio/MPEG; note=legacy",
+            "audio/mpeg",
+            "oga",
+            "ogg",
+            False,
+        ),
+    ],
+)
+def test_legacy_mime_format_matches_canonical_type(
+    episode, path, legacy_type, canonical_type, suffix, next_format, changed
+):
+    row = episode.dict() | {
+        "podcast": episode.podcast,
+        "audio_url": f"https://example.test/{path}",
+    }
+    legacy = Episode.from_dict(row | {"audio_media_type": legacy_type})
+    canonical = Episode.from_dict(row | {"audio_media_type": canonical_type})
+
+    legacy_format = effective_audio_format(legacy.audio_url, legacy.audio_media_type)
+    canonical_format = effective_audio_format(
+        canonical.audio_url, canonical.audio_media_type
+    )
+    assert audio_format_changed(legacy_format, next_format) is changed
+    assert audio_format_changed(canonical_format, next_format) is changed
+    expected_name = f"001_refactoring.{suffix}"
+    assert legacy.audio_file_name == canonical.audio_file_name == expected_name
+    assert legacy_format == canonical_format == suffix
 
 
 @pytest.mark.parametrize(

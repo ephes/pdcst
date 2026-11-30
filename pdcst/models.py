@@ -54,7 +54,9 @@ def effective_audio_format(audio_url: str, media_type: str | None) -> str | None
     _, separator, suffix = path.rsplit("/", 1)[-1].rpartition(".")
     if separator and suffix.lower() in AUDIO_SUFFIXES:
         return suffix.lower()
-    return AUDIO_MIME_EXTENSIONS.get(media_type)
+    if isinstance(media_type, str):
+        return AUDIO_MIME_EXTENSIONS.get(media_type.partition(";")[0].strip().lower())
+    return None
 
 
 def audio_format_changed(previous: str | None, current: str | None) -> bool:

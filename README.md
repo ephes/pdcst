@@ -95,8 +95,10 @@ in episode JSON. Filename generation keeps recognized URL path suffixes stable
 (case insensitive, excluding query strings). Otherwise it uses this MIME mapping:
 MPEG/MP3 → `mp3`, MP4/x-m4a → `m4a`, AAC → `aac`, Ogg → `ogg`, Opus → `opus`,
 WAV/x-wav → `wav`, FLAC/x-flac → `flac` (all types have the `audio/` prefix).
-Thus an `audio/mpeg` enclosure at `/download` becomes an `.mp3` file. Old records
-without the field remain readable and retain their former filename fallback.
+Thus an `audio/mpeg` enclosure at `/download` becomes an `.mp3` file. For episodes
+loaded directly from legacy dictionaries, filename generation and format comparisons
+ignore case, surrounding whitespace and parameters in the MIME fallback.
+Old records without the field remain readable and retain their former filename fallback.
 Refreshing the feed populates the field when the enclosure declares a supported
 type. A recognized URL suffix takes precedence when comparing formats. The
 `.oga` and `.ogg` suffixes identify the same Ogg format and each is used as
