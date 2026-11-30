@@ -1,5 +1,8 @@
 # Unreleased
 
+* Let Python handle `Feed`, `Podcast` and `Episode` equality with unrelated
+  types, preserving the existing identity fields for matching model types.
+
 * Preserve the original unlink or sync error when an intent directory descriptor
   fails to close. After a successful retirement, report a separate close warning
   and keep the completed outcome.

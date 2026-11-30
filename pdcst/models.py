@@ -91,6 +91,8 @@ class Feed:
         }
 
     def __eq__(self, other):
+        if not isinstance(other, Feed):
+            return NotImplemented
         return self.url == other.url
 
 
@@ -158,8 +160,9 @@ class Podcast:
         return self.__repr__()
 
     def __eq__(self, other):
-        equal = self.feed == other.feed and self.title == other.title
-        return equal
+        if not isinstance(other, Podcast):
+            return NotImplemented
+        return self.feed == other.feed and self.title == other.title
 
     def _filename_pattern_parts(self):
         if len(self.file_name_pattern) > FILENAME_PATTERN_MAX_CHARS:
@@ -302,6 +305,8 @@ class Episode:
         return self.__repr__()
 
     def __eq__(self, other):
+        if not isinstance(other, Episode):
+            return NotImplemented
         return self.podcast == other.podcast and self.audio_url == other.audio_url
 
     def dict(self):

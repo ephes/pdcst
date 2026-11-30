@@ -125,6 +125,11 @@ strings. Their exact spelling is preserved. A malformed identity reports an
 invalid schema (`StoreReadError`) and leaves both metadata stores unchanged
 during refresh.
 
+For Python callers, equality uses the feed URL for `Feed`, the feed and title
+for `Podcast`, and the podcast and enclosure URL for `Episode`. These rules
+include subclasses that inherit the comparison. Comparisons with unrelated
+types follow Python's standard equality fallback.
+
 Repeated subscriptions refresh feed metadata and check download associations
 for every retained episode, including those outside the current feed window.
 Refresh looks up each filename relative to the held episode directory without
