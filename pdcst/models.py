@@ -54,7 +54,9 @@ def effective_audio_format(audio_url: str, media_type: str | None) -> str | None
     _, separator, suffix = path.rsplit("/", 1)[-1].rpartition(".")
     if separator and suffix.lower() in AUDIO_SUFFIXES:
         return suffix.lower()
-    return AUDIO_MIME_EXTENSIONS.get(media_type)
+    if isinstance(media_type, str):
+        return AUDIO_MIME_EXTENSIONS.get(media_type.partition(";")[0].strip().lower())
+    return None
 
 
 def audio_format_changed(previous: str | None, current: str | None) -> bool:
@@ -91,6 +93,8 @@ class Feed:
         }
 
     def __eq__(self, other):
+        if not isinstance(other, Feed):
+            return NotImplemented
         return self.url == other.url
 
 
@@ -158,8 +162,9 @@ class Podcast:
         return self.__repr__()
 
     def __eq__(self, other):
-        equal = self.feed == other.feed and self.title == other.title
-        return equal
+        if not isinstance(other, Podcast):
+            return NotImplemented
+        return self.feed == other.feed and self.title == other.title
 
     def _filename_pattern_parts(self):
         if len(self.file_name_pattern) > FILENAME_PATTERN_MAX_CHARS:
@@ -302,6 +307,8 @@ class Episode:
         return self.__repr__()
 
     def __eq__(self, other):
+        if not isinstance(other, Episode):
+            return NotImplemented
         return self.podcast == other.podcast and self.audio_url == other.audio_url
 
     def dict(self):
