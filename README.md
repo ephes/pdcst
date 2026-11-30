@@ -704,6 +704,10 @@ or writes before replacement leave the previous JSON intact; leftover temporary 
 can be removed when no commands are running. If the staging descriptor fails
 to close, publication stops before replacement. An earlier staging error
 remains the reported failure if descriptor close also fails.
+Immediately before replacement, pdcst checks the staged file's identity, mode,
+size and nanosecond modification/change timestamps against the generation
+captured for sync. A detected in-place rewrite, including a same-size rewrite,
+stops publication and preserves the previous destination.
 Metadata reads require a regular
 UTF-8 JSON file of at most 16 MiB (including
 files that grow during the read). Writes enforce the same encoded byte ceiling

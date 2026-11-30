@@ -88,6 +88,7 @@ def replacement_file(target, *, binary=False, directory_fd=None, before_replace=
                         )
                     mode = stat.S_IMODE(info.st_mode)
                 os.fchmod(output.fileno(), mode)
+                synced_stage = os.fstat(output.fileno())
                 os.fsync(output.fileno())
         except BaseException:
             try:
@@ -99,8 +100,21 @@ def replacement_file(target, *, binary=False, directory_fd=None, before_replace=
             os.close(descriptor)
         if before_replace is not None:
             before_replace()
-        if not owns_stage():
+        named_stage = named_info(temporary)
+        if not os.path.samestat(synced_stage, named_stage):
             raise OSError("Replacement staging file identity changed")
+        if (
+            synced_stage.st_mode,
+            synced_stage.st_size,
+            synced_stage.st_mtime_ns,
+            synced_stage.st_ctime_ns,
+        ) != (
+            named_stage.st_mode,
+            named_stage.st_size,
+            named_stage.st_mtime_ns,
+            named_stage.st_ctime_ns,
+        ):
+            raise OSError("Replacement staging file generation changed")
         if directory_fd is None:
             os.replace(temporary, target)
         else:

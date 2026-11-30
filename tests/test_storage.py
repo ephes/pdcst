@@ -165,6 +165,40 @@ def test_replacement_refuses_exchanged_stage(tmp_path, relative, replacement):
     assert moved.read_bytes() == b"new audio"
 
 
+@pytest.mark.parametrize("relative", [False, True])
+def test_replacement_refuses_same_inode_stage_rewrite(tmp_path, request, relative):
+    target = tmp_path / "saved"
+    target.write_bytes(b"old")
+
+    def rewrite_stage():
+        (stage,) = tmp_path.glob(".*.tmp")
+        before = stage.stat()
+        assert stage.read_bytes() == b"new"
+        stage.write_bytes(b"bad")
+        os.utime(stage, ns=(before.st_atime_ns, before.st_mtime_ns - 1_000_000_000))
+        after = stage.stat()
+        assert os.path.samestat(before, after)
+        assert after.st_size == before.st_size
+
+    directory_fd = None
+    destination = target
+    if relative:
+        directory_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+        request.addfinalizer(lambda: os.close(directory_fd))
+        destination = tmp_path / "unused" / target.name
+    with pytest.raises(OSError, match="Replacement staging file generation changed"):
+        with storage.replacement_file(
+            destination,
+            binary=True,
+            directory_fd=directory_fd,
+            before_replace=rewrite_stage,
+        ) as output:
+            output.write(b"new")
+
+    assert target.read_bytes() == b"old"
+    assert set(tmp_path.iterdir()) == {target}
+
+
 @pytest.mark.parametrize("binary", [False, True])
 @pytest.mark.parametrize(
     "failure",
