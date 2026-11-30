@@ -88,8 +88,9 @@ def replacement_file(target, *, binary=False, directory_fd=None, before_replace=
                         )
                     mode = stat.S_IMODE(info.st_mode)
                 os.fchmod(output.fileno(), mode)
-                synced_stage = os.fstat(output.fileno())
                 os.fsync(output.fileno())
+                # Record the generation that fsync made durable.
+                synced_stage = os.fstat(output.fileno())
         except BaseException:
             try:
                 os.close(descriptor)

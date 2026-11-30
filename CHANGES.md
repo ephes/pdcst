@@ -1,7 +1,8 @@
 # Unreleased
 
-* Refuse replacement when a staged file changes before publication, including
-  same-size rewrites on the original inode.
+* Refuse replacement when a staged file's identity, mode, size or timestamps
+  change between sync and publication, including detectable same-size rewrites
+  on the original inode.
 
 * Preserve the directory sync outcome if closing its descriptor fails after
   replacement.
