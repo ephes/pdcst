@@ -54,6 +54,93 @@ def test_refresh_retires_other_backups_after_unlink_failure(
     assert episodes.list()[0].title == "Refreshed episode"
 
 
+@pytest.mark.parametrize(
+    ("rollback", "failed_directory"),
+    [(False, None), (False, "root"), (True, "episodes")],
+)
+def test_refresh_syncs_backup_retirement_after_both_intents(
+    publication_store, monkeypatch, rollback, failed_directory
+):
+    home, episodes = publication_store
+    shows = PodcastRepository(home)
+    show = shows.list()[0]
+    incoming = episodes.list()
+    incoming[0].title = "Refreshed episode"
+    before = [repo.path.read_bytes() for repo in (episodes, shows)]
+    publish_error = OSError("synthetic subscription publication failure")
+    clear = repository.clear_intent
+    unlink = repository.JsonRepository._unlink
+    sync = repository.sync_directory
+    failed_path = {"root": home, "episodes": episodes.base_dir}.get(failed_directory)
+    events = []
+    backups = []
+
+    def retire_marker(path, **kwargs):
+        clear(path, **kwargs)
+        events.append(("marker retired", path.parent))
+
+    def unlink_backup(self, path):
+        unlink(self, path)
+        if path.name.startswith(".pdcst-refresh-"):
+            backups.append(path)
+            events.append(("backup unlinked", path.parent))
+
+    def sync_parent(path, **kwargs):
+        if ("backup unlinked", path) in events:
+            events.append(("backup sync", path))
+            if path == failed_path:
+                raise OSError("PRIVATE_ERROR")
+        sync(path, **kwargs)
+
+    def fail_publish(*_):
+        raise publish_error
+
+    class Parser:
+        def get(self, *_):
+            return show, incoming
+
+    def subscribe():
+        return pdcst.subscribe(show.feed.url, "saved.mp3", None, Parser(), shows)
+
+    monkeypatch.setattr(repository, "clear_intent", retire_marker)
+    monkeypatch.setattr(repository.JsonRepository, "_unlink", unlink_backup)
+    monkeypatch.setattr(repository, "sync_directory", sync_parent)
+    if rollback:
+        monkeypatch.setattr(PodcastRepository, "_write_models", fail_publish)
+        with pytest.warns(RuntimeWarning, match="Refresh recovery cleanup incomplete"):
+            with pytest.raises(OSError) as raised:
+                subscribe()
+        assert raised.value is publish_error
+        assert [repo.path.read_bytes() for repo in (episodes, shows)] == before
+        (message,) = raised.value.__notes__
+    elif failed_path is not None:
+        with pytest.warns(RuntimeWarning, match="Refresh completed") as caught:
+            assert subscribe().episodes_count == 1
+        (warning,) = caught
+        message = str(warning.message)
+    else:
+        assert subscribe().episodes_count == 1
+
+    assert events == [
+        ("marker retired", episodes.base_dir),
+        ("marker retired", home),
+        ("backup unlinked", episodes.base_dir),
+        ("backup unlinked", episodes.base_dir),
+        ("backup sync", episodes.base_dir),
+        ("backup unlinked", home),
+        ("backup sync", home),
+    ]
+    if failed_path is not None:
+        assert "PRIVATE_ERROR" not in message
+        for path in backups:
+            assert (str(path) in message) == (path.parent == failed_path)
+    assert not list(home.rglob(".pdcst-refresh-*"))
+    assert shows.list()[0].episodes_count == (3 if rollback else 1)
+    assert episodes.list()[0].title == (
+        "Refactoring" if rollback else incoming[0].title
+    )
+
+
 @pytest.mark.parametrize("admitted", [False, True])
 def test_clear_intent_retries_parent_sync_after_unlink(tmp_path, monkeypatch, admitted):
     marker = tmp_path / AUDIO_INTENT
@@ -93,6 +180,57 @@ def test_clear_intent_leaves_missing_destination_tree_absent(tmp_path):
     clear_intent(parent / AUDIO_INTENT)
 
     assert not parent.parent.exists()
+
+
+@pytest.mark.parametrize("failure", ["unlink", "sync", None])
+def test_clear_intent_keeps_retirement_outcome_when_close_fails(
+    tmp_path, monkeypatch, failure
+):
+    marker = tmp_path / AUDIO_INTENT
+    marker.write_text("{}", encoding="utf-8")
+    primary = OSError("synthetic retirement failure")
+    unlink = repository.os.unlink
+    sync = repository.sync_directory
+    close = repository.os.close
+    owned = None
+    closed = []
+
+    def unlink_marker(path, *, dir_fd):
+        nonlocal owned
+        owned = dir_fd
+        if failure == "unlink":
+            raise primary
+        unlink(path, dir_fd=dir_fd)
+
+    def sync_parent(path, *, directory_fd):
+        if failure == "sync":
+            raise primary
+        sync(path, directory_fd=directory_fd)
+
+    def close_owned(descriptor):
+        close(descriptor)
+        if descriptor == owned:
+            closed.append(descriptor)
+            raise OSError("PRIVATE_ERROR")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repository.os, "unlink", unlink_marker)
+        patch.setattr(repository, "sync_directory", sync_parent)
+        patch.setattr(repository.os, "close", close_owned)
+        if failure:
+            with pytest.raises(OSError) as raised:
+                clear_intent(marker)
+            assert raised.value is primary
+        else:
+            with pytest.warns(
+                RuntimeWarning, match="Intent retired.*close failed"
+            ) as caught:
+                clear_intent(marker)
+            assert str(marker) in str(caught[0].message)
+            assert "PRIVATE_ERROR" not in str(caught[0].message)
+
+    assert closed == [owned]
+    assert marker.exists() == (failure == "unlink")
 
 
 @pytest.mark.parametrize("active_exception", [False, True])

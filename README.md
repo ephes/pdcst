@@ -786,6 +786,9 @@ The intent names `episodes`, `previous_episodes`, `refreshed_episodes`, `podcast
 not exist. The refreshed generation is initially at `episodes`; a failed rollback
 may also retain it at `refreshed_episodes`. Markers retire only after both new
 stores are synced or compensation has restored the old generation and synced it.
+If a descriptor opened for intent retirement fails to close, any earlier unlink
+or sync error remains the reported failure. After a successful sync, the intent
+remains retired and pdcst emits a separate best-effort close warning.
 
 Before an audio replacement, `.pdcst-download-intent.json` records `metadata`,
 `target`, `stage` and `backup` in the episode directory. A null backup means no
@@ -839,8 +842,13 @@ Recovery is manual, with **all pdcst commands stopped**:
    can be retired manually after verifying the chosen pair.
 
 This detects process interruption; it does not make multi-file publication atomic
-or choose a generation after power loss. Once an intent has been durably retired,
-a leftover backup only needs manual cleanup; it does not block normal startup.
+or choose a generation after power loss. Once both refresh intents are durably
+retired, pdcst removes the backups and syncs each containing directory after
+its last removal. A cleanup warning names the paths to inspect, including paths
+that may reappear after a restart if the directory sync failed. A completed
+refresh still succeeds, and a rolled-back refresh keeps its original error with
+the cleanup paths attached. Leftover backups can be removed after verifying the
+settled metadata pair and do not block normal startup.
 
 `tests/test_interrupted_publication.py` kills real CLI subprocesses at publication
 barriers, using temporary stores and fake feed/transfer functions. The paired

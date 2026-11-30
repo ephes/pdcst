@@ -1,5 +1,9 @@
 # Unreleased
 
+* Preserve the original unlink or sync error when an intent directory descriptor
+  fails to close. After a successful retirement, report a separate close warning
+  and keep the completed outcome.
+
 * Refuse replacement when a staged file's identity, mode, size or timestamps
   change between sync and publication, including detectable same-size rewrites
   on the original inode.
@@ -31,7 +35,8 @@
   confirmation.
 
 * After retiring all refresh intents, attempt each backup removal independently
-  and report only paths whose removal failed.
+  and sync each directory after its last removal. Report failed or uncertain
+  cleanup paths while preserving the refresh or rollback outcome.
 
 * Recheck the audio download deadline after syncing and closing the staging
   file, before publishing it.

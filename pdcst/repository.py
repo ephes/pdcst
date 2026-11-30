@@ -201,6 +201,7 @@ def clear_intent(path, *, directory_fd=None):
             directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         except FileNotFoundError:
             return
+    retired = False
     try:
         try:
             os.unlink(path.name, dir_fd=directory_fd)
@@ -208,9 +209,16 @@ def clear_intent(path, *, directory_fd=None):
             # An earlier attempt may have unlinked the marker without syncing.
             pass
         sync_directory(path.parent, directory_fd=directory_fd)
+        retired = True
     finally:
         if opened_here:
-            os.close(directory_fd)
+            try:
+                os.close(directory_fd)
+            except OSError:
+                if retired:
+                    _warn_completed_operation(
+                        f"Intent retired at {path}; directory descriptor close failed"
+                    )
 
 
 def _warn_completed_operation(message, *, category=RuntimeWarning):
@@ -1534,26 +1542,35 @@ class EpisodeRepository(JsonRepository):
                                 f"Refresh recovery cleanup incomplete; inspect {marker}",
                             )
                     else:
-                        backups = [(self, backup), (self, recovery)]
+                        backups = [(self, (backup, recovery))]
                         if podcast_backup is not None:
-                            backups.append((podcasts_repo, podcast_backup))
+                            backups.append((podcasts_repo, (podcast_backup,)))
                         remaining = []
-                        for repo, path in backups:
+                        for repo, paths in backups:
+                            failed = []
+                            for path in paths:
+                                try:
+                                    repo._unlink(path)
+                                except OSError:
+                                    failed.append(path)
                             try:
-                                repo._unlink(path)
+                                repo._sync()
                             except OSError:
-                                remaining.append(str(path))
+                                # All backup names in this directory are uncertain.
+                                remaining.extend(paths)
+                            else:
+                                remaining.extend(failed)
                         if remaining:
+                            locations = ", ".join(map(str, remaining))
                             if pending_error:
                                 _retain_recovery(
                                     failure,
-                                    "Refresh recovery cleanup incomplete; inspect "
-                                    + ", ".join(remaining),
+                                    f"Refresh recovery cleanup incomplete; inspect {locations}",
                                 )
                             else:
                                 _warn_completed_operation(
                                     "Refresh completed; backup cleanup incomplete; "
-                                    "inspect " + ", ".join(remaining)
+                                    f"inspect {locations}"
                                 )
 
     name = "episodes.json"
