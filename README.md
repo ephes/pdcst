@@ -646,6 +646,9 @@ together, the previous audio backup is retained, and the command reports uncerta
 durability. The `PublicationDurabilityError` remains the reported error when a
 warning filter or handler raises; the backup path is attached to it as a note. Inspect these files before retrying; this is not a rollback or a
 crash-atomic transaction. A failure before JSON replacement restores prior audio.
+Once the directory sync succeeds, an OS error closing its sync descriptor
+leaves the publication successful. If sync and close both fail, the sync
+failure determines the publication outcome.
 
 Once audio and JSON, or both refreshed metadata stores, have been published and
 synced, an intent-retirement unlink or directory-sync error is a **committed
@@ -701,6 +704,10 @@ or writes before replacement leave the previous JSON intact; leftover temporary 
 can be removed when no commands are running. If the staging descriptor fails
 to close, publication stops before replacement. An earlier staging error
 remains the reported failure if descriptor close also fails.
+Immediately before replacement, pdcst checks the staged file's identity, mode,
+size and nanosecond modification/change timestamps against the generation
+captured for sync. A detected in-place rewrite, including a same-size rewrite,
+stops publication and preserves the previous destination.
 Metadata reads require a regular
 UTF-8 JSON file of at most 16 MiB (including
 files that grow during the read). Writes enforce the same encoded byte ceiling

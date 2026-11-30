@@ -3,6 +3,7 @@
 import errno
 import os
 import stat
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -162,6 +163,40 @@ def test_replacement_refuses_exchanged_stage(tmp_path, relative, replacement):
 
     assert target.read_bytes() == b"original"
     assert moved.read_bytes() == b"new audio"
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_replacement_refuses_same_inode_stage_rewrite(tmp_path, request, relative):
+    target = tmp_path / "saved"
+    target.write_bytes(b"old")
+
+    def rewrite_stage():
+        (stage,) = tmp_path.glob(".*.tmp")
+        before = stage.stat()
+        assert stage.read_bytes() == b"new"
+        stage.write_bytes(b"bad")
+        os.utime(stage, ns=(before.st_atime_ns, before.st_mtime_ns - 1_000_000_000))
+        after = stage.stat()
+        assert os.path.samestat(before, after)
+        assert after.st_size == before.st_size
+
+    directory_fd = None
+    destination = target
+    if relative:
+        directory_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+        request.addfinalizer(lambda: os.close(directory_fd))
+        destination = tmp_path / "unused" / target.name
+    with pytest.raises(OSError, match="Replacement staging file generation changed"):
+        with storage.replacement_file(
+            destination,
+            binary=True,
+            directory_fd=directory_fd,
+            before_replace=rewrite_stage,
+        ) as output:
+            output.write(b"new")
+
+    assert target.read_bytes() == b"old"
+    assert set(tmp_path.iterdir()) == {target}
 
 
 @pytest.mark.parametrize("binary", [False, True])
@@ -480,3 +515,46 @@ def test_descriptor_close_failure_preserves_primary_error(
     assert len(closed) == 1
     assert target.read_bytes() == b"[]"
     assert set(tmp_path.iterdir()) == {target}
+
+
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_directory_close_does_not_change_publication_sync_outcome(
+    tmp_path, monkeypatch, sync_fails
+):
+    target = tmp_path / "saved"
+    target.write_bytes(b"old")
+    sync_error = OSError(errno.ENOSPC, "synthetic directory sync failure")
+    original_fsync = storage.os.fsync
+    original_close = storage.os.close
+    directory_operations = []
+
+    def fsync(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            directory_operations.append("sync")
+            if sync_fails:
+                raise sync_error
+        original_fsync(descriptor)
+
+    def close(descriptor):
+        is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
+        original_close(descriptor)
+        if is_directory:
+            directory_operations.append("close")
+            raise OSError(errno.EIO, "synthetic directory close failure")
+
+    outcome = (
+        pytest.raises(storage.PublicationDurabilityError)
+        if sync_fails
+        else nullcontext()
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "fsync", fsync)
+        patch.setattr(storage.os, "close", close)
+        with outcome as raised:
+            with storage.replacement_file(target, binary=True) as output:
+                output.write(b"new")
+
+    if sync_fails:
+        assert raised.value.__context__ is sync_error
+    assert target.read_bytes() == b"new"
+    assert directory_operations == ["sync", "close"]
