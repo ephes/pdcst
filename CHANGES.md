@@ -1,5 +1,9 @@
 # Unreleased
 
+* Preserve the original unlink or sync error when an intent directory descriptor
+  fails to close. After a successful retirement, report a separate close warning
+  and keep the completed outcome.
+
 * Refuse replacement when a staged file's identity, mode, size or timestamps
   change between sync and publication, including detectable same-size rewrites
   on the original inode.

@@ -786,6 +786,9 @@ The intent names `episodes`, `previous_episodes`, `refreshed_episodes`, `podcast
 not exist. The refreshed generation is initially at `episodes`; a failed rollback
 may also retain it at `refreshed_episodes`. Markers retire only after both new
 stores are synced or compensation has restored the old generation and synced it.
+If a descriptor opened for intent retirement fails to close, any earlier unlink
+or sync error remains the reported failure. After a successful sync, the intent
+remains retired and pdcst emits a separate best-effort close warning.
 
 Before an audio replacement, `.pdcst-download-intent.json` records `metadata`,
 `target`, `stage` and `backup` in the episode directory. A null backup means no

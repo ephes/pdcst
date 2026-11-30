@@ -201,6 +201,7 @@ def clear_intent(path, *, directory_fd=None):
             directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         except FileNotFoundError:
             return
+    retired = False
     try:
         try:
             os.unlink(path.name, dir_fd=directory_fd)
@@ -208,9 +209,16 @@ def clear_intent(path, *, directory_fd=None):
             # An earlier attempt may have unlinked the marker without syncing.
             pass
         sync_directory(path.parent, directory_fd=directory_fd)
+        retired = True
     finally:
         if opened_here:
-            os.close(directory_fd)
+            try:
+                os.close(directory_fd)
+            except OSError:
+                if retired:
+                    _warn_completed_operation(
+                        f"Intent retired at {path}; directory descriptor close failed"
+                    )
 
 
 def _warn_completed_operation(message, *, category=RuntimeWarning):

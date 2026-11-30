@@ -95,6 +95,57 @@ def test_clear_intent_leaves_missing_destination_tree_absent(tmp_path):
     assert not parent.parent.exists()
 
 
+@pytest.mark.parametrize("failure", ["unlink", "sync", None])
+def test_clear_intent_keeps_retirement_outcome_when_close_fails(
+    tmp_path, monkeypatch, failure
+):
+    marker = tmp_path / AUDIO_INTENT
+    marker.write_text("{}", encoding="utf-8")
+    primary = OSError("synthetic retirement failure")
+    unlink = repository.os.unlink
+    sync = repository.sync_directory
+    close = repository.os.close
+    owned = None
+    closed = []
+
+    def unlink_marker(path, *, dir_fd):
+        nonlocal owned
+        owned = dir_fd
+        if failure == "unlink":
+            raise primary
+        unlink(path, dir_fd=dir_fd)
+
+    def sync_parent(path, *, directory_fd):
+        if failure == "sync":
+            raise primary
+        sync(path, directory_fd=directory_fd)
+
+    def close_owned(descriptor):
+        close(descriptor)
+        if descriptor == owned:
+            closed.append(descriptor)
+            raise OSError("PRIVATE_ERROR")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repository.os, "unlink", unlink_marker)
+        patch.setattr(repository, "sync_directory", sync_parent)
+        patch.setattr(repository.os, "close", close_owned)
+        if failure:
+            with pytest.raises(OSError) as raised:
+                clear_intent(marker)
+            assert raised.value is primary
+        else:
+            with pytest.warns(
+                RuntimeWarning, match="Intent retired.*close failed"
+            ) as caught:
+                clear_intent(marker)
+            assert str(marker) in str(caught[0].message)
+            assert "PRIVATE_ERROR" not in str(caught[0].message)
+
+    assert closed == [owned]
+    assert marker.exists() == (failure == "unlink")
+
+
 @pytest.mark.parametrize("active_exception", [False, True])
 @pytest.mark.parametrize("kind", ["audio", "refresh"])
 @pytest.mark.parametrize("failure", ["unlink", "sync"])
