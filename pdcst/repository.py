@@ -1542,26 +1542,35 @@ class EpisodeRepository(JsonRepository):
                                 f"Refresh recovery cleanup incomplete; inspect {marker}",
                             )
                     else:
-                        backups = [(self, backup), (self, recovery)]
+                        backups = [(self, (backup, recovery))]
                         if podcast_backup is not None:
-                            backups.append((podcasts_repo, podcast_backup))
+                            backups.append((podcasts_repo, (podcast_backup,)))
                         remaining = []
-                        for repo, path in backups:
+                        for repo, paths in backups:
+                            failed = []
+                            for path in paths:
+                                try:
+                                    repo._unlink(path)
+                                except OSError:
+                                    failed.append(path)
                             try:
-                                repo._unlink(path)
+                                repo._sync()
                             except OSError:
-                                remaining.append(str(path))
+                                # All backup names in this directory are uncertain.
+                                remaining.extend(paths)
+                            else:
+                                remaining.extend(failed)
                         if remaining:
+                            locations = ", ".join(map(str, remaining))
                             if pending_error:
                                 _retain_recovery(
                                     failure,
-                                    "Refresh recovery cleanup incomplete; inspect "
-                                    + ", ".join(remaining),
+                                    f"Refresh recovery cleanup incomplete; inspect {locations}",
                                 )
                             else:
                                 _warn_completed_operation(
                                     "Refresh completed; backup cleanup incomplete; "
-                                    "inspect " + ", ".join(remaining)
+                                    f"inspect {locations}"
                                 )
 
     name = "episodes.json"

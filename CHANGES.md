@@ -35,7 +35,8 @@
   confirmation.
 
 * After retiring all refresh intents, attempt each backup removal independently
-  and report only paths whose removal failed.
+  and sync each directory after its last removal. Report failed or uncertain
+  cleanup paths while preserving the refresh or rollback outcome.
 
 * Recheck the audio download deadline after syncing and closing the staging
   file, before publishing it.
