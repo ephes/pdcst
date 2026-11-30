@@ -1,5 +1,8 @@
 # Unreleased
 
+* Preserve the directory sync outcome if closing its descriptor fails after
+  replacement.
+
 * Keep a completed refresh successful, and keep a failed refresh's original
   error, when a recovery warning filter or handler raises. Recovery locations
   of a failed refresh are attached to its error as notes.

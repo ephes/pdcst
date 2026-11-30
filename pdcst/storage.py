@@ -4,7 +4,7 @@ import errno
 import os
 import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 
 class InvalidReplacementTarget(OSError):
@@ -31,7 +31,9 @@ def sync_directory(path, *, directory_fd=None):
     try:
         os.fsync(descriptor)
     finally:
-        os.close(descriptor)
+        # Closing the descriptor cannot change the result of fsync.
+        with suppress(OSError):
+            os.close(descriptor)
 
 
 @contextmanager

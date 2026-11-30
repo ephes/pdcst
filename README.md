@@ -646,6 +646,9 @@ together, the previous audio backup is retained, and the command reports uncerta
 durability. The `PublicationDurabilityError` remains the reported error when a
 warning filter or handler raises; the backup path is attached to it as a note. Inspect these files before retrying; this is not a rollback or a
 crash-atomic transaction. A failure before JSON replacement restores prior audio.
+Once the directory sync succeeds, an OS error closing its sync descriptor
+leaves the publication successful. If sync and close both fail, the sync
+failure determines the publication outcome.
 
 Once audio and JSON, or both refreshed metadata stores, have been published and
 synced, an intent-retirement unlink or directory-sync error is a **committed

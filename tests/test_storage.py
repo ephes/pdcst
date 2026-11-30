@@ -3,6 +3,7 @@
 import errno
 import os
 import stat
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -480,3 +481,46 @@ def test_descriptor_close_failure_preserves_primary_error(
     assert len(closed) == 1
     assert target.read_bytes() == b"[]"
     assert set(tmp_path.iterdir()) == {target}
+
+
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_directory_close_does_not_change_publication_sync_outcome(
+    tmp_path, monkeypatch, sync_fails
+):
+    target = tmp_path / "saved"
+    target.write_bytes(b"old")
+    sync_error = OSError(errno.ENOSPC, "synthetic directory sync failure")
+    original_fsync = storage.os.fsync
+    original_close = storage.os.close
+    directory_operations = []
+
+    def fsync(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            directory_operations.append("sync")
+            if sync_fails:
+                raise sync_error
+        original_fsync(descriptor)
+
+    def close(descriptor):
+        is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
+        original_close(descriptor)
+        if is_directory:
+            directory_operations.append("close")
+            raise OSError(errno.EIO, "synthetic directory close failure")
+
+    outcome = (
+        pytest.raises(storage.PublicationDurabilityError)
+        if sync_fails
+        else nullcontext()
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "fsync", fsync)
+        patch.setattr(storage.os, "close", close)
+        with outcome as raised:
+            with storage.replacement_file(target, binary=True) as output:
+                output.write(b"new")
+
+    if sync_fails:
+        assert raised.value.__context__ is sync_error
+    assert target.read_bytes() == b"new"
+    assert directory_operations == ["sync", "close"]
