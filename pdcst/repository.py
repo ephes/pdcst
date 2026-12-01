@@ -829,7 +829,9 @@ class JsonRepository:
             os.close(descriptor)
 
     def _write_models(self, locked):
-        serialized = self._serialize_models(locked)
+        self._write_serialized(self._serialize_models(locked))
+
+    def _write_serialized(self, serialized):
         self._check_directory()
         with replacement_file(
             self.path,
@@ -1411,6 +1413,7 @@ class EpisodeRepository(JsonRepository):
             locked = self._merge_import(models, self._fetch_all())
             if prepare is not None:
                 prepare(locked)
+            serialized = self._serialize_models(locked)
             previous = self._read_bytes()
             token = uuid4().hex
             backup = self.base_dir / f".pdcst-refresh-{token}.previous"
@@ -1469,7 +1472,7 @@ class EpisodeRepository(JsonRepository):
                             else {}
                         ),
                     )
-                self._write_models(locked)
+                self._write_serialized(serialized)
                 imported = True
                 yield
                 completed = True

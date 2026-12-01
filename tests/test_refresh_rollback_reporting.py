@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 import pdcst
+from pdcst import repository
 from pdcst.download import DownloadError, download_with_progress
 from pdcst.repository import (
     REFRESH_INTENT,
@@ -36,6 +37,46 @@ def _refresh_setup(tmp_path, monkeypatch, podcast, episode):
             return updated, [fresh]
 
     return podcasts, episodes, Parser()
+
+
+def test_oversized_refresh_writes_no_recovery_artifacts(
+    tmp_path, monkeypatch, podcast, episode
+):
+    podcasts, episodes, _ = _refresh_setup(tmp_path, monkeypatch, podcast, episode)
+    episodes_before = episodes.path.read_bytes()
+    podcasts_before = podcasts.path.read_bytes()
+    incoming = copy.deepcopy(episode)
+    incoming.title = "x" * 4096
+    updated = copy.deepcopy(podcast)
+    updated.file_name_pattern = "{index}.mp3"
+    writes = []
+    backup = repository.JsonRepository._write_refresh_backup
+    intent = repository.write_intent
+
+    def record_backup(self, *args):
+        writes.append("backup")
+        return backup(self, *args)
+
+    def record_intent(*args, **kwargs):
+        writes.append("intent")
+        return intent(*args, **kwargs)
+
+    class Parser:
+        def get(self, *_):
+            return updated, [incoming]
+
+    monkeypatch.setattr(
+        repository, "STORE_MAX_BYTES", max(len(episodes_before), len(podcasts_before))
+    )
+    monkeypatch.setattr(
+        repository.JsonRepository, "_write_refresh_backup", record_backup
+    )
+    monkeypatch.setattr(repository, "write_intent", record_intent)
+    with pytest.raises(StoreWriteError, match=r"episodes\.json: size limit exceeded"):
+        pdcst.subscribe(podcast.feed.url, "{index}.mp3", None, Parser(), podcasts)
+    assert writes == []
+    assert episodes.path.read_bytes() == episodes_before
+    assert podcasts.path.read_bytes() == podcasts_before
 
 
 def test_rolled_back_episode_sync_failure_is_not_reported_published(

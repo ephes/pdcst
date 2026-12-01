@@ -155,7 +155,9 @@ receive numbered directory suffixes. An explicit `--podcast-dir` already
 owned by another feed is rejected before either JSON repository changes.
 Directory ownership uses NFC Unicode normalization and case folding on every host.
 Refresh uses one validated subscription catalog under the writer lock for
-directory selection, ownership checks and the metadata update. Subscription
+directory selection, ownership checks and the metadata update. Refresh encodes
+and checks the episode metadata size before creating recovery backups or markers.
+Subscription
 preflight builds one ownership index, resolving
 each other subscription directory once; numbered suffix trials use that index.
 Existing cross-feed directory sharing is also rejected on refresh. Re-add one

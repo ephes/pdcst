@@ -1,5 +1,8 @@
 # Unreleased
 
+* Check the encoded episode store before writing refresh backups and intents,
+  then publish the same bytes.
+
 * Recognize supported legacy audio MIME types regardless of case, surrounding
   whitespace or parameters when deriving filenames and comparing formats.
 
