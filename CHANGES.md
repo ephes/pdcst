@@ -1,5 +1,11 @@
 # Unreleased
 
+# 2026-12-01 v0.14
+
+Compatibility notes: `v0.13` was tagged but never published to PyPI, so this
+release follows `0.11` there and also includes the `v0.13` changes and their
+incompatible changes listed below.
+
 * Refuse to publish refreshed metadata when an audio file it would retain
   changes between the ownership scan and the episode store replacement.
 
