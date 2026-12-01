@@ -109,8 +109,8 @@ def test_subscription_root_replacement_keeps_rollback_in_admitted_tree(
             swap()
         return result
 
-    def at_episodes(self, *args):
-        result = write(self, *args)
+    def at_episodes(self, *args, **kwargs):
+        result = write(self, *args, **kwargs)
         if when == "episodes":
             swap()
         return result

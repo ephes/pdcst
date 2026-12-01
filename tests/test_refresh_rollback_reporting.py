@@ -4,6 +4,7 @@ import copy
 import os
 import stat
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -77,6 +78,51 @@ def test_oversized_refresh_writes_no_recovery_artifacts(
     assert writes == []
     assert episodes.path.read_bytes() == episodes_before
     assert podcasts.path.read_bytes() == podcasts_before
+
+
+@pytest.mark.parametrize("operation", ["subscribe", "import_list"])
+@pytest.mark.parametrize("change", ["replace", "rewrite", "remove"])
+def test_refresh_refuses_changed_retained_audio(
+    tmp_path, monkeypatch, podcast, episode, operation, change
+):
+    podcasts, episodes, parser = _refresh_setup(tmp_path, monkeypatch, podcast, episode)
+    episode.audio_file = "saved.mp3"
+    audio = episodes.base_dir / episode.audio_file
+    audio.write_bytes(b"previous")
+    episodes.add(episode)
+    episodes_before = episodes.path.read_bytes()
+    podcasts_before = podcasts.path.read_bytes()
+    replacement = tmp_path / "replacement.mp3"
+    replacement.write_bytes(b"modified")
+    replace_file = repository.replacement_file
+
+    @contextmanager
+    def change_audio_before_cutover(target, **kwargs):
+        with replace_file(target, **kwargs) as output:
+            yield output
+            if target == episodes.path:
+                if change == "replace":
+                    replacement.replace(audio)
+                elif change == "rewrite":
+                    audio.write_bytes(b"modified")
+                else:
+                    audio.unlink()
+
+    monkeypatch.setattr(repository, "replacement_file", change_audio_before_cutover)
+    with pytest.raises(
+        StoreWriteError, match="Retained audio generation changed.*retry"
+    ):
+        if operation == "subscribe":
+            pdcst.subscribe(podcast.feed.url, "{index}.mp3", None, parser, podcasts)
+        else:
+            episodes.import_list(parser.get()[1])
+    assert episodes.path.read_bytes() == episodes_before
+    assert podcasts.path.read_bytes() == podcasts_before
+    assert not list(tmp_path.rglob(".pdcst-refresh-*"))
+    if change == "remove":
+        assert not audio.exists()
+    else:
+        assert audio.read_bytes() == b"modified"
 
 
 def test_rolled_back_episode_sync_failure_is_not_reported_published(

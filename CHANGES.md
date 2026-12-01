@@ -1,5 +1,8 @@
 # Unreleased
 
+* Refuse to publish refreshed metadata when an audio file it would retain
+  changes between the ownership scan and the episode store replacement.
+
 * Check the encoded episode store before writing refresh backups and intents,
   then publish the same bytes.
 
