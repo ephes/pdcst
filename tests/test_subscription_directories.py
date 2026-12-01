@@ -96,7 +96,7 @@ def test_subscription_root_replacement_keeps_rollback_in_admitted_tree(
 
     backup = PodcastRepository._write_refresh_backup
     intent = repository.write_intent
-    write = EpisodeRepository._write_models
+    write = EpisodeRepository._write_serialized
 
     def at_backup(self, *args):
         if when == "backup":
@@ -109,8 +109,8 @@ def test_subscription_root_replacement_keeps_rollback_in_admitted_tree(
             swap()
         return result
 
-    def at_episodes(self, *args):
-        result = write(self, *args)
+    def at_episodes(self, *args, **kwargs):
+        result = write(self, *args, **kwargs)
         if when == "episodes":
             swap()
         return result
@@ -122,7 +122,7 @@ def test_subscription_root_replacement_keeps_rollback_in_admitted_tree(
 
     monkeypatch.setattr(PodcastRepository, "_write_refresh_backup", at_backup)
     monkeypatch.setattr(repository, "write_intent", at_intent)
-    monkeypatch.setattr(EpisodeRepository, "_write_models", at_episodes)
+    monkeypatch.setattr(EpisodeRepository, "_write_serialized", at_episodes)
     with pytest.raises(StoreWriteError, match="directory.*changed"):
         pdcst.subscribe(podcast.feed.url, "{index}.mp3", None, Parser(), shows)
     assert swapped

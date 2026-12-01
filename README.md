@@ -148,14 +148,19 @@ references. The refresh still publishes if a warning filter or handler raises.
 Files exactly at the limit remain eligible.
 A permission or I/O error while checking a retained file aborts the refresh
 before either metadata store changes; a stored name that cannot exist (too long
-or an invalid byte sequence for the filesystem) counts as missing. Refresh leaves all physical audio entries
-untouched. New episodes start undownloaded.
+or an invalid byte sequence for the filesystem) counts as missing. Refresh
+checks the retained files again just before replacing the episode store. If a
+file changes or disappears after the initial scan, refresh reports a conflict
+and keeps the previous metadata. Retry after the audio files settle. Refresh
+leaves all physical audio entries untouched. New episodes start undownloaded.
 A safely stored feed keeps its directory. Distinct feeds with colliding titles
 receive numbered directory suffixes. An explicit `--podcast-dir` already
 owned by another feed is rejected before either JSON repository changes.
 Directory ownership uses NFC Unicode normalization and case folding on every host.
 Refresh uses one validated subscription catalog under the writer lock for
-directory selection, ownership checks and the metadata update. Subscription
+directory selection, ownership checks and the metadata update. Refresh encodes
+and checks the episode metadata size before creating recovery backups or markers.
+Subscription
 preflight builds one ownership index, resolving
 each other subscription directory once; numbered suffix trials use that index.
 Existing cross-feed directory sharing is also rejected on refresh. Re-add one

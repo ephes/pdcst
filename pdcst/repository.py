@@ -829,13 +829,20 @@ class JsonRepository:
             os.close(descriptor)
 
     def _write_models(self, locked):
-        serialized = self._serialize_models(locked)
+        self._write_serialized(self._serialize_models(locked))
+
+    def _write_serialized(self, serialized, *, before_replace=None):
+        def check_publication():
+            if before_replace is not None:
+                before_replace()
+            self._check_directory()
+
         self._check_directory()
         with replacement_file(
             self.path,
             binary=True,
             directory_fd=self._directory_fd,
-            before_replace=self._check_directory,
+            before_replace=check_publication,
         ) as output:
             output.write(serialized)
 
@@ -1331,7 +1338,7 @@ class EpisodeRepository(JsonRepository):
             names[key] += 1
             files[identity] += 1
             if _audio_size_admitted(info):
-                candidates[row.pk] = (name, key, identity)
+                candidates[row.pk] = (name, key, info)
             else:
                 refused_size += 1
         if refused_size:
@@ -1340,9 +1347,9 @@ class EpisodeRepository(JsonRepository):
                 "or files over the audio byte limit",
             )
         return {
-            guid: name
-            for guid, (name, key, identity) in candidates.items()
-            if names[key] == 1 and files[identity] == 1
+            guid: (name, self._audio_generation(info))
+            for guid, (name, key, info) in candidates.items()
+            if names[key] == 1 and files[(info.st_dev, info.st_ino)] == 1
         }
 
     def _merge_import(self, models, locked):
@@ -1361,7 +1368,7 @@ class EpisodeRepository(JsonRepository):
             locked.values(),
             key=lambda row: (row.index, row.pk not in usable, row.published, row.pk),
         ):
-            row.audio_file = usable.get(row.pk)
+            row.audio_file = usable[row.pk][0] if row.pk in usable else None
             if row.index in seen:
                 row.index = next_index
                 next_index += 1
@@ -1389,15 +1396,32 @@ class EpisodeRepository(JsonRepository):
             ):
                 model.audio_file = previous.audio_file
             locked[model.pk] = model
-        return dict(sorted(locked.items(), key=lambda item: (item[1].index, item[0])))
+        retained = {
+            row.audio_file: usable[guid][1]
+            for guid, row in locked.items()
+            if row.audio_file is not None
+        }
+        ordered = dict(
+            sorted(locked.items(), key=lambda item: (item[1].index, item[0]))
+        )
+        return ordered, retained
 
-    def _import_locked(self, models, locked):
-        self._write_models(self._merge_import(models, locked))
+    def _write_refresh(self, serialized, retained):
+        def check_retained_audio():
+            for name, generation in retained.items():
+                info = self._existing_audio_info(self.base_dir / name)
+                if self._audio_generation(info) != generation:
+                    raise StoreWriteError(
+                        "Retained audio generation changed during refresh; retry"
+                    )
+
+        self._write_serialized(serialized, before_replace=check_retained_audio)
 
     def import_list(self, models):
         """Refresh feed metadata while retaining usable local download state."""
         with self._lock():
-            self._import_locked(models, self._fetch_all())
+            locked, retained = self._merge_import(models, self._fetch_all())
+            self._write_refresh(self._serialize_models(locked), retained)
 
     @contextmanager
     def subscription_import(self, models, podcasts_repo=None, prepare=None):
@@ -1408,9 +1432,10 @@ class EpisodeRepository(JsonRepository):
                     yield
             return
         with self._lock():
-            locked = self._merge_import(models, self._fetch_all())
+            locked, retained = self._merge_import(models, self._fetch_all())
             if prepare is not None:
                 prepare(locked)
+            serialized = self._serialize_models(locked)
             previous = self._read_bytes()
             token = uuid4().hex
             backup = self.base_dir / f".pdcst-refresh-{token}.previous"
@@ -1469,7 +1494,7 @@ class EpisodeRepository(JsonRepository):
                             else {}
                         ),
                     )
-                self._write_models(locked)
+                self._write_refresh(serialized, retained)
                 imported = True
                 yield
                 completed = True
